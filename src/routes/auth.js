@@ -127,6 +127,22 @@ router.post('/login', async (req, res, next) => {
       firmStores = storesResult.rows;
     }
 
+    // Set cookies for better token management
+    const isProduction = process.env.NODE_ENV === 'production';
+    const cookieOptions = {
+      httpOnly: true,
+      secure: isProduction, // HTTPS only in production
+      sameSite: isProduction ? 'none' : 'lax', // 'none' for cross-domain in production
+      maxAge: 24 * 60 * 60 * 1000, // 24 hours
+      path: '/'
+    };
+
+    res.cookie('accessToken', accessToken, cookieOptions);
+    res.cookie('refreshToken', refreshToken, {
+      ...cookieOptions,
+      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days for refresh token
+    });
+
     res.json({
       success: true,
       message: 'Login successful',
