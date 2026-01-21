@@ -2066,4 +2066,198 @@ router.delete('/library-notification/:id', authenticateToken, requireAdmin, asyn
   }
 });
 
+/**
+ * GET /admin/system-variables
+ * Get all system variables with optional filters
+ */
+router.get('/system-variables', authenticateToken, requireAdmin, async (req, res, next) => {
+  try {
+    const { category, status, search } = req.query;
+    
+    let query = 'SELECT * FROM system_variables WHERE 1=1';
+    const params = [];
+    let paramIndex = 1;
+    
+    if (category) {
+      query += ` AND category = $${paramIndex++}`;
+      params.push(category);
+    }
+    
+    if (status !== undefined) {
+      query += ` AND status = $${paramIndex++}`;
+      params.push(parseInt(status));
+    }
+    
+    if (search) {
+      query += ` AND (name ILIKE $${paramIndex++} OR key ILIKE $${paramIndex++} OR description ILIKE $${paramIndex++})`;
+      const searchPattern = `%${search}%`;
+      params.push(searchPattern, searchPattern, searchPattern);
+    }
+    
+    query += ' ORDER BY category ASC, sort ASC, id ASC';
+    
+    const result = await pool.query(query, params);
+    
+    res.json({
+      success: true,
+      data: result.rows
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * GET /admin/system-variables-categories
+ * Get unique categories
+ */
+router.get('/system-variables-categories', authenticateToken, requireAdmin, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      'SELECT DISTINCT category FROM system_variables WHERE category IS NOT NULL ORDER BY category ASC'
+    );
+    
+    res.json({
+      success: true,
+      data: result.rows.map(row => row.category)
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * GET /admin/system-variables-stats
+ * Get statistics
+ */
+router.get('/system-variables-stats', authenticateToken, requireAdmin, async (req, res, next) => {
+  try {
+    const result = await pool.query(`
+      SELECT 
+        COUNT(*) as total_records,
+        COUNT(*) FILTER (WHERE status = 1) as active_records
+      FROM system_variables
+    `);
+    
+    res.json({
+      success: true,
+      data: result.rows[0]
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /admin/system-variables
+ * Create new system variable
+ */
+router.post('/system-variables', authenticateToken, requireAdmin, async (req, res, next) => {
+  try {
+    const { name, key, description, type, value, category, status, sort } = req.body;
+    
+    if (!name || !key) {
+      return res.status(400).json({
+        success: false,
+        message: 'Name and key are required'
+      });
+    }
+    
+    const result = await pool.query(
+      `INSERT INTO system_variables (name, key, description, type, value, category, status, sort, created_at) 
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) 
+       RETURNING *`,
+      [name, key, description || null, type || 'text', value || '', category || null, status ?? 1, sort || 0, Date.now()]
+    );
+    
+    res.json({
+      success: true,
+      data: result.rows[0],
+      message: 'Değişken oluşturuldu'
+    });
+  } catch (error) {
+    if (error.code === '23505') { // unique_violation
+      return res.status(400).json({
+        success: false,
+        message: 'Bu anahtar zaten kullanılıyor'
+      });
+    }
+    next(error);
+  }
+});
+
+/**
+ * PUT /admin/system-variables/:id
+ * Update system variable
+ */
+router.put('/system-variables/:id', authenticateToken, requireAdmin, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { name, key, description, type, value, category, status, sort } = req.body;
+    
+    if (!name || !key) {
+      return res.status(400).json({
+        success: false,
+        message: 'Name and key are required'
+      });
+    }
+    
+    const result = await pool.query(
+      `UPDATE system_variables 
+       SET name = $1, key = $2, description = $3, type = $4, value = $5, 
+           category = $6, status = $7, sort = $8
+       WHERE id = $9 
+       RETURNING *`,
+      [name, key, description || null, type || 'text', value || '', category || null, status ?? 1, sort || 0, id]
+    );
+    
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Değişken bulunamadı'
+      });
+    }
+    
+    res.json({
+      success: true,
+      data: result.rows[0],
+      message: 'Değişken güncellendi'
+    });
+  } catch (error) {
+    if (error.code === '23505') { // unique_violation
+      return res.status(400).json({
+        success: false,
+        message: 'Bu anahtar zaten kullanılıyor'
+      });
+    }
+    next(error);
+  }
+});
+
+/**
+ * DELETE /admin/system-variables/:id
+ * Delete system variable
+ */
+router.delete('/system-variables/:id', authenticateToken, requireAdmin, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    
+    const result = await pool.query('DELETE FROM system_variables WHERE id = $1 RETURNING *', [id]);
+    
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Değişken bulunamadı'
+      });
+    }
+    
+    res.json({
+      success: true,
+      message: 'Değişken silindi'
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 module.exports = router;
